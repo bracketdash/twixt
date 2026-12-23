@@ -173,7 +173,7 @@ function hintText(minnie, state, player, { over, aiTurn, canSwap }) {
   const where = scores[0].move === T.SWAP ? "swap" : "the ringed hole";
   // MinnieMax isn't shown every hole, so a win further off than this move is only likely.
   const { outcome, moves } = MinnieMax.readScore(scores[0], T.WIN), mine = Math.ceil(moves / 2);
-  if (outcome === "win") return mine === 1 ? `${me} wins with ${where}.` : `Best move: ${where}. ${me} should win in ${mine} moves.`;
+  if (outcome === "win") return moves === 1 ? `${me} wins with ${where}.` : `Best move: ${where}. ${me} should win ${mine === 1 ? "from here" : `in ${mine} moves`}.`;
   if (outcome === "lose") return `Best try: ${where}. ${them} should win from here.`;
   return `Best move, looking ${scores[0].depth === 1 ? "1 move" : `${scores[0].depth} moves`} ahead: ${where}.`;
 }
