@@ -1,0 +1,134 @@
+/* TwixT Helper: only what's particular to this app.
+   The frame, controls and the turn line come from Playset (playset.css). */
+
+/* ---------- board ---------- */
+
+/* Pegs and links are drawn in one SVG, with a button over each hole. Both sit in the field, which grows
+   inside the board to zoom in. */
+.board {
+  --peg-red: light-dark(var(--ps-piece-red), #b3261e);
+  --peg-black: light-dark(#262b31, #14171a);
+  --rim: rgb(0 0 0 / 0.35);
+  aspect-ratio: 1;
+  /* Lighter than the page when that's dark, so the black pieces stand out. */
+  background: light-dark(var(--ps-surface-2), #7d8894);
+  border: 1px solid var(--ps-line);
+  border-radius: var(--ps-radius);
+  margin: 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  position: relative;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dot-black { background: #262b31; box-shadow: 0 0 0 1.5px var(--ps-muted); }
+
+.field {
+  height: 100%;
+  position: relative;
+  transform-origin: 0 0;
+}
+
+.field > svg { display: block; height: 100%; width: 100%; }
+
+.edge { stroke-linecap: round; stroke-width: 2.4; }
+.edge.r { stroke: var(--peg-red); }
+.edge.b { stroke: var(--peg-black); }
+.hole { fill: light-dark(var(--ps-line-strong), #4d5761); }
+
+.peg { stroke: var(--rim); stroke-width: 0.6; }
+.peg.r { fill: var(--peg-red); }
+.peg.b { fill: var(--peg-black); }
+.link { stroke-linecap: round; stroke-width: 2.6; }
+.link.r { stroke: var(--peg-red); }
+.link.b { stroke: var(--peg-black); }
+
+/* The move MinnieMax suggests: a ringed, faint peg, with the links it would make. */
+.ghost .peg { opacity: 0.6; }
+.ghost .link { opacity: 0.55; stroke-dasharray: 2.4 3.4; stroke-width: 2; }
+.ring { fill: none; stroke: light-dark(var(--ps-accent), #fff); stroke-width: 1.7; }
+
+.last { fill: #fff; stroke: rgb(0 0 0 / 0.55); stroke-width: 0.4; }
+
+/* Once someone has won, their chain stands out. */
+.dim { opacity: 0.3; }
+
+.holes {
+  display: grid;
+  grid-template: repeat(var(--n), 1fr) / repeat(var(--n), 1fr);
+  inset: 0;
+  position: absolute;
+}
+
+.holes > button { background: none; border-radius: 50%; min-width: 0; }
+.holes > button:disabled { cursor: default; opacity: 1; }
+.holes > button:focus-visible { outline: 2px solid var(--ps-accent); outline-offset: 0; }
+.holes > .none { visibility: hidden; }
+
+@media (hover: hover) {
+  .holes > button:enabled:hover { background: color-mix(in srgb, var(--ps-accent) 35%, transparent); }
+}
+
+/* Over the whole board while its holes are too small for a finger: a tap zooms in there. */
+.zoomer { cursor: zoom-in; inset: 0; position: absolute; }
+.zoomer[hidden] { display: none; }
+
+.board.editing { border: 2px dashed var(--ps-accent); }
+
+#hint { min-height: 2lh; }
+
+/* ---------- size, rule and tools ---------- */
+
+.sizes { margin-top: var(--ps-space-4); }
+.ps-options { margin-top: var(--ps-space-3); }
+
+/* Larger screens: the controls sit beside the board, so they start at the top of their pane. */
+@media (min-width: 960px) {
+  .ps-pane > .sizes { margin-top: 0; }
+}
+
+/* ---------- the turn line ---------- */
+
+/* On a phone the control bar comes after everything else, so there's an Undo up here too. */
+.turn-line {
+  align-items: center;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  margin-bottom: var(--ps-space-3);
+}
+
+.turn-line > .ps-turn {
+  grid-column: 2;
+  margin: 0;
+}
+
+.turn-line > button {
+  justify-self: end;
+}
+
+.turn-line svg {
+  fill: none;
+  height: 20px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 20px;
+}
+
+@media (min-width: 960px) {
+  .turn-line > button {
+    display: none;
+  }
+}
+
+/* Zoom out, on the other side from Undo, on a wide screen too: it only shows when it's needed. */
+.turn-line > #zoom-out {
+  display: inline-flex;
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+}
+.turn-line > #zoom-out[hidden] { display: none; }
