@@ -1,4 +1,4 @@
-# TwixT Helper
+# TwixT Trainer
 
 1. Go here: https://bracketdash.github.io/twixt/
 2. Pick a board: 24 × 24 is the real game's, and 12 × 12 and 18 × 18 are quicker. Red goes first and joins the top and bottom rows; Black joins the left and right columns.

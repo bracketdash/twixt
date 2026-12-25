@@ -290,7 +290,7 @@ function setVariant(minnie, n, swap) {
 new MinnieMax({
   el: document.querySelector(".minniemax"),
   localStorageKey: STORAGE_KEY,
-  forceHighlight: "This helper is for finding good moves. It isn't a replacement for TwixT, so the best move always shows. To play without it, get the real game.",
+  forceHighlight: "This trainer is for finding good moves. It isn't a replacement for TwixT, so the best move always shows. To play without it, get the real game.",
   initialState: T.initialState(),
   getMoves: ({ state, player }) => T.getMoves(state, player),
   getNextState: ({ state, player, move }) => T.getNextState(state, player, move),
