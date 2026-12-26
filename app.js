@@ -9,6 +9,7 @@ const boardEl = $("board"), fieldEl = $("field"), pictureEl = $("picture"), hole
 const zoomOutEl = $("zoom-out"), statusEl = $("status"), hintEl = $("hint"), sizesEl = $("sizes"), swapRuleEl = $("swap-rule");
 const swapEl = $("swap"), undoEl = document.getElementById("undo"), turnEl = $("switch-turn"), editEl = $("edit"), clearEl = $("clear");
 
+let tools = null;    // the buttons beside the board
 let scores = null;  // every move with its score, best first, for the position shown
 let cells = [];     // a button for each hole
 let builtFor = 0;
@@ -152,13 +153,7 @@ function render(minnie) {
   hintEl.textContent = hintText(minnie, state, player, { over, aiTurn, canSwap });
   sizesEl.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(+b.dataset.size === n)));
   swapRuleEl.checked = state.swap;
-  undoEl.disabled = !minnie.canUndo();
-  turnEl.textContent = `${T.NAMES[T.symbolOf(T.other(player))]}'s turn instead`;
-  turnEl.disabled = aiTurn || over;
-  editEl.textContent = editing ? "Done" : "Edit board";
-  editEl.disabled = aiTurn;
-  editEl.classList.toggle("ps-btn--primary", editing);
-  clearEl.hidden = !editing;
+  tools?.show();
   keys.keep();
 }
 
@@ -195,22 +190,9 @@ function showZoom() {
 
 /* ---------- showing a move happen ---------- */
 
-/** How many times normal speed to play: the switch in the header (speed.js, shared by all the apps). */
-const rate = () => window.AnimationSpeed?.rate() ?? 1;
-let seen = null;   // the last step drawn, so only a new move is animated
-let moving = [];   // the animations running now
+// The board is up to date before anything moves, so motion.stop() just leaves it as it is.
+const motion = Playset.motion();
 
-function run(el, frames, options) {
-  const a = el.animate(frames, { fill: "backwards", ...options });
-  a.playbackRate = rate();
-  moving.push(a);
-}
-
-/** Stop what's playing: the board is up to date already, so it's just drawn as it is. */
-function stopMoving() {
-  moving.forEach((a) => a.cancel());
-  moving = [];
-}
 
 /** Show the last move: the peg drops in, then its links stretch out to the others. After a swap, the peg crosses over. */
 function animate(minnie, before) {
@@ -218,46 +200,40 @@ function animate(minnie, before) {
   if (i < 0) return; // a new size, or a board that was edited
   const DROP = 260, LINK = 240, c = now.m[now.m.length - 1] & 1 ? "b" : "r";
   const el = drawn.get(`${c}${i}`);
-  minnie.minMoveTime = (DROP + LINK + 350) / rate(); // MinnieMax's next move waits for this one to play out
+  minnie.minMoveTime = (DROP + LINK + 350) / Playset.speed.rate(); // MinnieMax's next move waits for this one to play out
   if (now.m.length === before.state.m.length) {
     const was = before.state.m[0] >> 1;
-    run(el, [{ transform: `translate(${xOf(n, was) - xOf(n, i)}px, ${yOf(n, was) - yOf(n, i)}px)` }, { transform: "none" }], { duration: DROP + LINK, easing: "ease-in-out" });
+    motion.run(el, [{ transform: `translate(${xOf(n, was) - xOf(n, i)}px, ${yOf(n, was) - yOf(n, i)}px)` }, { transform: "none" }], { duration: DROP + LINK, easing: "ease-in-out" });
     return;
   }
   el.style.transformOrigin = `${xOf(n, i)}px ${yOf(n, i)}px`;
-  run(el, [{ transform: "scale(2.4)", opacity: 0 }, { transform: "none" }], { duration: DROP, easing: "ease-in" });
+  motion.run(el, [{ transform: "scale(2.4)", opacity: 0 }, { transform: "none" }], { duration: DROP, easing: "ease-in" });
   for (const [a, b, player] of T.linksOf(now)) {
     if (a !== i && b !== i) continue;
     const link = drawn.get(`${a}-${b}-${player}`);
     link.style.transformOrigin = `${xOf(n, i)}px ${yOf(n, i)}px`;
-    run(link, [{ transform: "scale(0)" }, { transform: "none" }], { delay: DROP, duration: LINK, easing: "ease-out" });
+    motion.run(link, [{ transform: "scale(0)" }, { transform: "none" }], { delay: DROP, duration: LINK, easing: "ease-out" });
   }
 }
 
 /* ---------- thinking ---------- */
 
 function think(minnie) {
-  scores = null;
-  render(minnie);
-  minnie.getSuggestions().then((moves) => {
-    if (!moves) return; // nothing to show, or the board has changed since
+  minnie.suggest((moves) => { // at once with none, then again with some to show
     scores = moves;
     render(minnie);
   });
 }
 
 /** Something changed: draw it, think about it, and show how it happened if it's a new step. */
-function changed(minnie) {
-  const { history } = minnie, now = history[history.length - 1], before = history[history.length - 2];
-  const isNew = !!before && before === seen;
-  if (now !== seen) {
-    seen = now;
+function changed(minnie, { stepped, before }) {
+  if (stepped) {
     zoomed = null;
-    stopMoving();
-  } else if (minnie.editing) stopMoving();
+    motion.stop();
+  } else if (minnie.editing) motion.stop();
   matchVariant(minnie);
   think(minnie);
-  if (isNew && !matchMedia("(prefers-reduced-motion: reduce)").matches) animate(minnie, before);
+  if (before && !Playset.calm()) animate(minnie, before);
 }
 
 /* ---------- moves and tools ---------- */
@@ -298,7 +274,7 @@ new MinnieMax({
   isGameOver: ({ state }) => T.isOver(state),
   getStateKey: ({ state, player }) => T.keyOf(state) + player,
   isValidState: ({ state }) => T.isValid(state),
-  onChange: ({ minnie }) => changed(minnie),
+  onChange: ({ minnie, ...change }) => changed(minnie, change),
   onReady: ({ minnie }) => {
     holesEl.addEventListener("click", (e) => {
       const el = e.target.closest("button");
@@ -322,14 +298,14 @@ new MinnieMax({
     });
     swapRuleEl.addEventListener("change", () => setVariant(minnie, current(minnie).state.n, swapRuleEl.checked));
     swapEl.addEventListener("click", () => play(minnie, T.SWAP));
-    undoEl.addEventListener("click", () => minnie.undo());
-    turnEl.addEventListener("click", () => minnie.switchTurn());
-    editEl.addEventListener("click", stopMoving);
-    editEl.addEventListener("click", () => (minnie.editing ? minnie.stopEditing(shown(minnie).state) : minnie.startEditing()));
-    clearEl.addEventListener("click", () => {
-      if (!minnie.editing) return;
-      minnie.editing.state.m = [];
-      render(minnie);
+    editEl.addEventListener("click", motion.stop);
+    tools = MinnieMax.bindTools(minnie, {
+      undo: undoEl, turn: turnEl, edit: editEl, clear: clearEl,
+      turnText: (player) => `${T.NAMES[T.symbolOf(player)]}'s turn instead`,
+      canTurn: () => !!minnie.editing || !T.isOver(current(minnie).state),
+      onDone: () => minnie.stopEditing(shown(minnie).state),
+      onClear: () => { minnie.editing.state.m = []; },
+      onDraft: () => render(minnie),
     });
     window.TwixTApp = {
       minnie, play,
@@ -339,4 +315,3 @@ new MinnieMax({
     };
   },
 });
-seen = window.TwixTApp?.minnie.getState() ?? seen;

@@ -91,44 +91,4 @@
 
 /* ---------- the turn line ---------- */
 
-/* On a phone the control bar comes after everything else, so there's an Undo up here too. */
-.turn-line {
-  align-items: center;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  margin-bottom: var(--ps-space-3);
-}
-
-.turn-line > .ps-turn {
-  grid-column: 2;
-  margin: 0;
-}
-
-.turn-line > button {
-  justify-self: end;
-}
-
-.turn-line svg {
-  fill: none;
-  height: 20px;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 2;
-  width: 20px;
-}
-
-@media (min-width: 960px) {
-  .turn-line > button {
-    display: none;
-  }
-}
-
 /* Zoom out, on the other side from Undo, on a wide screen too: it only shows when it's needed. */
-.turn-line > #zoom-out {
-  display: inline-flex;
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: start;
-}
-.turn-line > #zoom-out[hidden] { display: none; }
