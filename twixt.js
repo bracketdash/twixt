@@ -20,10 +20,15 @@
  *
  * MinnieMax can't look at hundreds of moves each turn, so getMoves gives it only the holes on, or
  * nearly on, either side's shortest routes. A position it stops at is worth how few pegs each side
- * still needs, and how many ways there are to do it.
+ * still needs, and how many ways there are to do it. On the two smaller boards the judge (judge.js) says
+ * how much, from what it learned by playing itself; on 24 × 24 a plain rule does as well.
  */
 (function (root) {
   "use strict";
+
+  const node = typeof module === "object" && module.exports;
+  const Judge = node ? require("./judge.js") : root.TwixTJudge;
+  const weights = Judge.unpack(node ? require("./weights.js") : root.TWIXT_WEIGHTS);
 
   const SIZES = [12, 18, 24];
   const WIN = 100000;
@@ -93,12 +98,12 @@
 
   /* ---------- the pegs and links ---------- */
 
-  const POSITION = Symbol("position"), ROUTES = Symbol("routes");
+  const POSITION = Symbol("position"), ROUTES = Symbol("routes"), CAME = Symbol("came from");
 
   const blank = (n) => ({ peg: new Uint8Array(n * n), link: new Uint8Array(n * n), shut: new Uint8Array(n * n), a: 0, b: 0 });
 
-  /** Put a peg in, with its links. Returns how many links it made. */
-  function put(board, at, i, player) {
+  /** Put a peg in, with its links. Returns how many links it made, and adds the ones they newly rule out to `stopped`. */
+  function put(board, at, i, player, stopped) {
     const { to, up, bits, crossing, size, names } = board;
     let made = 0;
     at.peg[i] = player;
@@ -112,7 +117,10 @@
       const id = up[k] * 4 + wayOf(bits[k]);
       at.a ^= names[size * 2 + id];
       at.b ^= names[size * 8 + id];
-      for (const x of crossing[id]) at.shut[x >> 2] |= 1 << (x & 3);
+      for (const x of crossing[id]) {
+        if (stopped && !(at.shut[x >> 2] & (1 << (x & 3)))) stopped.push(x);
+        at.shut[x >> 2] |= 1 << (x & 3);
+      }
     }
     return made;
   }
@@ -173,9 +181,10 @@
     if (!isLegal(state, player, i)) return { state, player };
     const was = positionOf(state);
     const at = { peg: was.peg.slice(), link: was.link.slice(), shut: was.shut.slice(), a: was.a, b: was.b };
-    const made = put(boardOf(n), at, i, player);
+    const stopped = [], made = put(boardOf(n), at, i, player, stopped);
     const next = { n, m: state.m.concat(i * 2 + player - 1), swap, w: "" };
     Object.defineProperty(next, POSITION, { value: at });
+    Object.defineProperty(next, CAME, { value: { from: state, i, player, stopped } });
     if (made && joins(next, i, player)) next.w = symbolOf(player);
     return { state: next, player: other(player) };
   }
@@ -213,20 +222,97 @@
     return d;
   }
 
-  /** { need, width, a, z }: the pegs a player still needs to join their edges (FAR if there's no way), how
-   * many holes are on routes that short, and how far each hole is from both edges. */
+  /**
+   * The same as reach(), worked out from the position before the last peg, when that's known: a peg
+   * changes few holes, so only those are counted again. Null when it isn't known.
+   */
+  function reachAfter(state, player, side) {
+    const came = state[CAME], known = came && came.from[ROUTES] && came.from[ROUTES][player];
+    if (!known) return null;
+    const { n } = state, { to, up, bits, open } = boardOf(n), { peg, shut } = positionOf(state), { i, stopped } = came;
+    const own = came.player === player, d = (side ? known.z : known.a).slice();
+    const mine = (x) => peg[x] === player && x !== i; // the new peg counts as an empty hole until the end
+    const usable = (x) => open[x] & player && (!peg[x] || peg[x] === player);
+
+    // First, the holes that were reached through the new peg's hole (when it's the other player's) or a
+    // link it stops. They're looked at nearest first. One that has no other way as short is lost, and
+    // so the ones reached through it are looked at in turn.
+    const levels = [], lost = [];
+    const suspect = (x) => { if (d[x] < FAR) (levels[d[x] * 2 + (mine(x) ? 1 : 0)] ||= []).push(x); };
+    const after = (x, was) => {
+      for (let k = x * 8; k < x * 8 + 8; k++) {
+        const j = to[k];
+        if (j >= 0 && usable(j) && d[j] < FAR && d[j] === was + (mine(j) ? 0 : 1)) suspect(j);
+      }
+    };
+    if (!own && d[i] < FAR) {
+      const was = d[i];
+      d[i] = FAR;
+      after(i, was);
+    }
+    for (const x of stopped) {
+      const u = x >> 2, [dr, dc] = DOWN[x & 3], v = u + dr * n + dc;
+      if (usable(u) && usable(v)) { suspect(u); suspect(v); }
+    }
+    for (let l = 0; l < levels.length; l++) {
+      if (!levels[l]) continue;
+      for (let q = 0; q < levels[l].length; q++) {
+        const x = levels[l][q], was = d[x], cost = l & 1 ? 0 : 1;
+        if (was !== l >> 1) continue; // lost already
+        let held = was === cost && onEdge(n, x, player, side);
+        // (A peg joined to another may only lead back here, so for a peg that doesn't count.)
+        for (let k = x * 8; k < x * 8 + 8 && !held; k++) {
+          const j = to[k];
+          held = j >= 0 && !(shut[up[k]] & bits[k]) && d[j] + cost === was && usable(j) && (cost === 1 || !mine(j));
+        }
+        if (held) continue;
+        d[x] = FAR;
+        lost.push(x);
+        after(x, was);
+      }
+    }
+
+    // Then the lost ones again, from the holes around them, and the new peg, which is free from now on.
+    const steps = [];
+    const found = (x, v) => { if (v < d[x]) { d[x] = v; (steps[v] ||= []).push(x); } };
+    const nearest = (x) => {
+      let best = onEdge(n, x, player, side) ? 0 : FAR;
+      for (let k = x * 8; k < x * 8 + 8; k++) if (to[k] >= 0 && !(shut[up[k]] & bits[k]) && usable(to[k]) && d[to[k]] < best) best = d[to[k]];
+      return best;
+    };
+    for (const x of lost) { const v = nearest(x); if (v < FAR) found(x, v + (peg[x] === player ? 0 : 1)); }
+    if (own) found(i, nearest(i));
+    for (let v = 0; v < steps.length; v++) {
+      if (!steps[v]) continue;
+      for (let q = 0; q < steps[v].length; q++) {
+        const x = steps[v][q];
+        if (d[x] !== v) continue;
+        for (let k = x * 8; k < x * 8 + 8; k++) {
+          const j = to[k];
+          if (j >= 0 && !(shut[up[k]] & bits[k]) && usable(j)) found(j, v + (peg[j] === player ? 0 : 1));
+        }
+      }
+    }
+    return d;
+  }
+
+  /** { need, width, near, a, z }: the pegs a player still needs to join their edges (FAR if there's no way), how
+   * many holes are on routes that short, and on ones a peg longer, and how far each hole is from both edges. */
   function routes(state, player) {
     let known = state[ROUTES];
     if (!known) Object.defineProperty(state, ROUTES, { value: (known = [null, null, null]) });
     if (known[player]) return known[player];
-    const { n } = state, a = reach(state, player, 0), z = reach(state, player, 1), { peg } = positionOf(state);
-    let need = FAR, width = 0;
-    for (let i = 0; i < n * n; i++) if (onEdge(n, i, player, 1) && a[i] < need) need = a[i];
+    const { n } = state, { peg } = positionOf(state);
+    const a = reachAfter(state, player, 0) || reach(state, player, 0), z = reachAfter(state, player, 1) || reach(state, player, 1);
+    let need = FAR, width = 0, near = 0;
+    for (let k = 0; k < n; k++) need = Math.min(need, a[player === 1 ? (n - 1) * n + k : k * n + n - 1]);
     if (need < FAR) for (let i = 0; i < n * n; i++) {
       if (peg[i]) continue;
-      if (a[i] + z[i] - 1 === need) width++;
+      const off = a[i] + z[i] - 1 - need;
+      if (off === 0) width++;
+      else if (off === 1) near++;
     }
-    return (known[player] = { need, width, a, z });
+    return (known[player] = { need, width, near, a, z });
   }
 
   /* ---------- what MinnieMax looks at ---------- */
@@ -280,11 +366,36 @@
     return canSwap(state, player) ? [SWAP, ...moves] : moves;
   }
 
-  /** What a position is worth to a player: how few pegs they still need, then how many holes are on routes that short. */
-  function getStateScore(state, player, movesRemaining = 0) {
+  /** Which of the judge's weights a position uses, for `turn`, who plays next: written to `out`. Returns how many. */
+  const look = (state, turn, out) => Judge.features(state.n, routes(state, turn), routes(state, other(turn)), out);
+
+  const used = new Int32Array(Judge.MOST);
+  let judged = null, judgedTurn = 0, worth = 0;
+
+  /** What the judge makes of a position, to `turn`, who plays next. MinnieMax asks for both players in a row, so the last is kept. */
+  function judge(state, turn) {
+    if (judged === state && judgedTurn === turn) return worth;
+    const n = look(state, turn, used);
+    let sum = 0;
+    for (let k = 0; k < n; k++) sum += weights[used[k]];
+    judged = state;
+    judgedTurn = turn;
+    return (worth = Math.round(sum * 1000));
+  }
+
+  /**
+   * MinnieMax's scorer: what the position is worth to `player`. MinnieMax takes the other player's score away
+   * from it, so each gets half of what the judge says. `lastPlayer` is who has just moved. On the biggest
+   * board it's how few pegs they still need, then how many holes are on routes that short.
+   */
+  function getStateScore(state, player, movesRemaining = 0, lastPlayer = other(player)) {
     if (state.w) return state.w === symbolOf(player) ? WIN + movesRemaining : 0;
-    const { need, width } = routes(state, player);
-    return need >= FAR ? 0 : 100 * (60 - need) + Math.min(width, 60);
+    if (!Judge.SIZES.includes(state.n)) {
+      const { need, width } = routes(state, player);
+      return need >= FAR ? 0 : 100 * (60 - need) + Math.min(width, 60);
+    }
+    const turn = other(lastPlayer), value = judge(state, turn) / 2;
+    return player === turn ? value : -value;
   }
 
   const outcome = (score) => (score >= WIN ? "win" : score <= -WIN ? "lose" : "even");
@@ -325,7 +436,7 @@
   /** A hole's name, column letter first: "C5". */
   const nameOf = (n, i) => String.fromCharCode(65 + (i % n)) + (Math.floor(i / n) + 1);
 
-  const api = { SIZES, WIN, SWAP, FAR, NAMES, DOWN, CROSSING, crosses, boardOf, onEdge, symbolOf, other, positionOf, groupOf, linksOf, initialState, canSwap, mirror, stateFor, isValid, lastMove, nameOf, isDraw, isOver, isLegal, getNextState, routes, getMoves, getStateScore, outcome, keyOf };
+  const api = { SIZES, WIN, SWAP, FAR, NAMES, DOWN, CROSSING, crosses, boardOf, onEdge, symbolOf, other, positionOf, groupOf, linksOf, initialState, canSwap, mirror, stateFor, isValid, lastMove, nameOf, isDraw, isOver, isLegal, getNextState, routes, reach, getMoves, look, getStateScore, outcome, keyOf };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.TwixT = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

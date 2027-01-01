@@ -1,6 +1,7 @@
 "use strict";
 /* Node tests for twixt.js, the TwixT rules: npm test. Links, routes and wins are each checked against a slow, plain version. */
 const T = require("../twixt.js");
+const Judge = require("../judge.js");
 const { check, eq, section, done } = require("./check.js").suite();
 
 const seeded = (s) => () => ((s = (Math.imul(s, 1664525) + 1013904223) | 0) >>> 0) / 4294967296;
@@ -130,6 +131,32 @@ section("Random games against slow, plain versions", () => {
   eq("links, pegs needed, last moves, saves, names, wins and moves all agree", bad, { links: 0, need: 0, last: 0, valid: 0, key: 0, won: 0, moves: 0 });
 });
 
+section("The judge, and what's kept beside a state", () => {
+  const rng = seeded(77), value = (state, turn) => T.getStateScore(state, turn, 0, T.other(turn)) - T.getStateScore(state, T.other(turn), 0, T.other(turn));
+  const bad = { saved: 0, reach: 0, traded: 0 };
+  let boards = 0;
+  for (let g = 0; g < 24; g++) {
+    const n = T.SIZES[g % 3];
+    let state = T.initialState(n, false), player = 1;
+    while (!T.isOver(state) && state.m.length < 60) {
+      const list = rng() < 0.6 ? T.getMoves(state, player) : legal(state, player);
+      ({ state, player } = T.getNextState(state, player, pick(list, rng)));
+      if (T.isOver(state)) break;
+      boards++;
+      const saved = JSON.parse(JSON.stringify(state));
+      if (value(saved, player) !== value(state, player)) bad.saved++;
+      // How far each hole is, kept up from the last position, against counting it all again.
+      for (const p of [1, 2]) for (const side of [0, 1]) if (T.reach(saved, p, side).join() !== T.routes(state, p)[side ? "z" : "a"].join()) bad.reach++;
+      // Rows and columns traded, and the colors with them, is the same game.
+      const traded = T.stateFor(state.m.map((x) => (((x >> 1) % n) * n + Math.floor((x >> 1) / n)) * 2 + 1 - (x & 1)), n, false);
+      if (value(traded, T.other(player)) !== value(state, player)) bad.traded++;
+    }
+  }
+  eq(`right from move to move, and fair to both sides (${boards} boards)`, bad, { saved: 0, reach: 0, traded: 0 });
+  const weights = Judge.unpack(require("../weights.js")), again = Judge.unpack(Judge.pack(weights));
+  check("weights come through packing as they were", weights.every((w, k) => Math.abs(w - again[k]) < 1e-3) && weights.some((w) => w));
+});
+
 section("Moves MinnieMax is shown", () => {
   const rng = seeded(11);
   let wins = 0, missedWins = 0, threats = 0, missedBlocks = 0;
@@ -176,7 +203,7 @@ const search = (state, player, movesAhead) =>
   new MinnieMax({
     getMoves: (a) => T.getMoves(a.state, a.player),
     getNextState: (a) => T.getNextState(a.state, a.player, a.move),
-    getStateScore: (a) => T.getStateScore(a.state, a.player, a.movesRemaining),
+    getStateScore: (a) => T.getStateScore(a.state, a.player, a.movesRemaining, a.lastPlayer),
     isGameOver: (a) => T.isOver(a.state),
     getStateKey: (a) => T.keyOf(a.state) + a.player,
     maxMovesAhead: movesAhead, efforts: { medium: Infinity },
@@ -184,7 +211,7 @@ const search = (state, player, movesAhead) =>
 
 /** The value of a position, trying everything. */
 function plain(state, player, me, depth) {
-  if (T.isOver(state) || depth === 0) return T.getStateScore(state, me, depth) - T.getStateScore(state, T.other(me), depth);
+  if (T.isOver(state) || depth === 0) return T.getStateScore(state, me, depth, T.other(player)) - T.getStateScore(state, T.other(me), depth, T.other(player));
   const values = T.getMoves(state, player).map((m) => T.getNextState(state, player, m)).map((s) => plain(s.state, s.player, me, depth - 1));
   return player === me ? Math.max(...values) : Math.min(...values);
 }

@@ -270,7 +270,7 @@ new MinnieMax({
   initialState: T.initialState(),
   getMoves: ({ state, player }) => T.getMoves(state, player),
   getNextState: ({ state, player, move }) => T.getNextState(state, player, move),
-  getStateScore: ({ state, player, movesRemaining }) => T.getStateScore(state, player, movesRemaining),
+  getStateScore: ({ state, player, movesRemaining, lastPlayer }) => T.getStateScore(state, player, movesRemaining, lastPlayer),
   isGameOver: ({ state }) => T.isOver(state),
   getStateKey: ({ state, player }) => T.keyOf(state) + player,
   isValidState: ({ state }) => T.isValid(state),

@@ -4,7 +4,8 @@
   "description": "Play TwixT for two, or follow a real game, and see the best hole for your next peg: MinnieMax looks ahead to find it, or plays either side.",
   "scripts": {
     "test": "node --test",
-    "stamp": "node tools/stamp.js"
+    "stamp": "node tools/stamp.js",
+    "train": "node tools/train.js"
   },
   "devDependencies": {
     "playset": "^1.3.0",
